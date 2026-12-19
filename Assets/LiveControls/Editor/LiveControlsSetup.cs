@@ -93,6 +93,140 @@ public static class LiveControlsSetup
             log.Add($"{Path(r.gameObject)}: panel for the height map material");
         }
 
+        // Dot product page: drag the light (the rays' centre) and the two ends of the surface they hit.
+        foreach (var radial in Object.FindObjectsByType<RadialGridDrawer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var go = radial.gameObject;
+            var so = new SerializedObject(radial);
+            var start = so.FindProperty("occluderStart").objectReferenceValue as Transform;
+            var end = so.FindProperty("occluderEnd").objectReferenceValue as Transform;
+            if (go.GetComponent<LiveTransformHandles>() == null)
+            {
+                var handles = Undo.AddComponent<LiveTransformHandles>(go);
+                handles.targets.Add(go.transform);
+                if (start != null) handles.targets.Add(start);
+                if (end != null) handles.targets.Add(end);
+                handles.flat = true;
+                handles.snapStep = 10f;
+                log.Add($"{Path(go)}: drag handles for the light and the surface ends");
+            }
+            if (go.GetComponent<LiveRotateHandles>() == null)
+            {
+                var turn = Undo.AddComponent<LiveRotateHandles>(go);
+                turn.flat = true;
+                turn.angleTarget = radial;
+                turn.angleField = "spokeAngleOffset";
+                turn.gizmoSize = 130f;
+                turn.snapDegrees = 5f;
+                log.Add($"{Path(go)}: ring to turn the sun");
+            }
+            if (go.GetComponent<LiveInspector>() == null)
+            {
+                var panel = Undo.AddComponent<LiveInspector>(go);
+                panel.title = "Rays";
+                panel.target = radial;
+                panel.fields = new[] { "spokeCount", "spokeAngleOffset", "showDotLabels" };
+                log.Add($"{Path(go)}: panel for the rays");
+            }
+        }
+
+        // Vertices page: turn the whole shape around its pivot.
+        foreach (var shape in Object.FindObjectsByType<VertexPositionsToText>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var mesh = new SerializedObject(shape).FindProperty("rend").objectReferenceValue as MeshFilter;
+            var go = mesh != null ? mesh.gameObject : shape.gameObject;
+            if (go.GetComponent<LiveRotateHandles>() != null) continue;
+            var turn = Undo.AddComponent<LiveRotateHandles>(go);
+            turn.target = go.transform;
+            turn.gizmoSize = 150f;
+            // A vertex sits on the pivot, so the handle goes beside the shape.
+            turn.handleOffset = new Vector2(520f, 0f);
+            log.Add($"{Path(go)}: rotate handle for the whole shape");
+        }
+
+        // Blinn-Phong page: drag the light, the eye and the point on the surface; move the real lights.
+        foreach (var dots in Object.FindObjectsByType<DotDrawer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var go = dots.gameObject;
+            if (go.GetComponent<LiveTransformHandles>() != null) continue;
+            var so = new SerializedObject(dots);
+            var handles = Undo.AddComponent<LiveTransformHandles>(go);
+            foreach (var name in new[] { "lightPos", "viewPos", "currentPolygonMarker" })
+                if (so.FindProperty(name).objectReferenceValue is Transform t) handles.targets.Add(t);
+            handles.flat = true;
+            log.Add($"{Path(go)}: drag handles for the light, the eye and the surface point");
+        }
+        foreach (var lights in Object.FindObjectsByType<LightHandler>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var go = lights.gameObject;
+            if (go.GetComponent<LiveTransformHandles>() != null) continue;
+            var handles = Undo.AddComponent<LiveTransformHandles>(go);
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) handles.targets.Add(l.transform);
+            log.Add($"{Path(go)}: drag handles for the point lights");
+        }
+        foreach (var spin in Object.FindObjectsByType<EndlessRotate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var r = spin.GetComponent<Renderer>();
+            if (r == null || r.sharedMaterial == null || !r.sharedMaterial.shader.name.Contains("BlinnPhong")) continue;
+            if (spin.GetComponent<LiveInspector>() != null) continue;
+            var panel = Undo.AddComponent<LiveInspector>(spin.gameObject);
+            panel.title = "Blinn-Phong";
+            panel.target = spin;
+            panel.fields = new[] { "degreesPerSecond" };
+            panel.materialRenderer = r;
+            panel.materialProperties = new[] { "_LitColor", "_MidColor", "_ShadeColor", "_SpecularColor", "_SpecularHardness", "_SpecularAmount" };
+            log.Add($"{Path(spin.gameObject)}: panel for the Blinn-Phong material and spin speed");
+        }
+        foreach (var spin in Object.FindObjectsByType<EndlessRotate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var r = spin.GetComponent<Renderer>();
+            if (r == null || r.sharedMaterial == null || !r.sharedMaterial.shader.name.Contains("BlinnPhong")) continue;
+            var page = LiveUI.FindPage(spin.transform);
+            if (page == null || page.GetComponent<LiveCameraProjectionToggle>() != null) continue;
+            Undo.AddComponent<LiveCameraProjectionToggle>(page.gameObject);
+            log.Add($"{Path(page.gameObject)}: Perspective / Ortho camera switch");
+        }
+
+        // Lighting page: drag the light; change the fake-light shader on every object it lights.
+        foreach (var ls in Object.FindObjectsByType<LightSource>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var go = ls.gameObject;
+            var lit = new List<Renderer>();
+            var objects = new SerializedObject(ls).FindProperty("effectedObject");
+            for (int i = 0; i < objects.arraySize; i++)
+                if (objects.GetArrayElementAtIndex(i).objectReferenceValue is Renderer r) lit.Add(r);
+
+            if (go.GetComponent<LiveTransformHandles>() == null)
+            {
+                var handles = Undo.AddComponent<LiveTransformHandles>(go);
+                handles.targets.Add(go.transform);
+                handles.axisSpace = LiveTransformHandles.AxisSpace.Parent;
+                log.Add($"{Path(go)}: drag handle for the light");
+            }
+            if (go.GetComponent<LiveInspector>() == null && lit.Count > 0)
+            {
+                var panel = Undo.AddComponent<LiveInspector>(go);
+                panel.title = "Fake light";
+                panel.target = ls;
+                panel.fields = new[] { "lightIntensity" };
+                panel.materialRenderer = lit[0];
+                panel.alsoApplyTo.AddRange(lit.GetRange(1, lit.Count - 1));
+                panel.materialProperties = new[] { "_Color", "_AmbientLight", "_Step" };
+                log.Add($"{Path(go)}: panel for light intensity, colour, ambient light and step");
+            }
+        }
+
+        // Every page with live controls gets a button that puts them all back.
+        var pages = new HashSet<RectTransform>();
+        foreach (var mb in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (mb is ILiveResettable && LiveUI.FindPage(mb.transform) is RectTransform page) pages.Add(page);
+        foreach (var page in pages)
+        {
+            if (page.GetComponent<LivePageReset>() != null) continue;
+            Undo.AddComponent<LivePageReset>(page.gameObject);
+            log.Add($"{Path(page.gameObject)}: Reset page button");
+        }
+
         if (log.Count == 0)
         {
             Debug.Log("Live Controls: nothing to add. The open scene already has its live controls, or it isn't the presentation scene.");

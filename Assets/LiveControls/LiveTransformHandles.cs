@@ -10,7 +10,7 @@ namespace LiveControls
     /// press R to reset the selected target (Shift+R resets all), Esc to deselect.
     /// </summary>
     [AddComponentMenu("Live Controls/Live Transform Handles")]
-    public class LiveTransformHandles : MonoBehaviour, ILiveSurface
+    public class LiveTransformHandles : MonoBehaviour, ILiveSurface, ILiveResettable
     {
         public enum AxisSpace { World, Parent }
 
@@ -22,6 +22,9 @@ namespace LiveControls
 
         [Tooltip("Show the parent's Z axis as the green Y arrow and its Y axis as the blue Z arrow, to match the (x, z, y) order VertexPositionsToText prints.")]
         public bool swapYZ;
+
+        [Tooltip("Move only in the parent's X/Y plane, for flat diagrams: no Z arrow, and the centre square slides along the plane.")]
+        public bool flat;
 
         [Tooltip("Snap step in local units while Ctrl or Cmd is held, and the step for the scroll wheel.")]
         public float snapStep = 0.1f;
@@ -69,6 +72,12 @@ namespace LiveControls
             for (int i = 0; i < targets.Count && i < _start.Count; i++) targets[i].localPosition = _start[i];
         }
 
+        public void ResetToStart()
+        {
+            _selected = -1;
+            ResetAll();
+        }
+
         // ---------- Axes ----------
 
         /// <summary>Local component shown on handle axis i (red, green, blue).</summary>
@@ -90,6 +99,10 @@ namespace LiveControls
                     ? t.parent.TransformDirection(local).normalized
                     : local;
             }
+            _gizmo.LockedAxis = TranslateGizmo.None;
+            if (flat)
+                for (int i = 0; i < 3; i++)
+                    if (Component(i) == 2) _gizmo.LockedAxis = i;
         }
 
         Vector3 WorldToLocal(Transform t, Vector3 world) =>
@@ -107,6 +120,9 @@ namespace LiveControls
                 _dots.Add(g);
                 _dotShown.Add(inFront && t.gameObject.activeInHierarchy);
             }
+            // Another set of handles (a rotate gizmo, say) took the mouse: let go of this selection.
+            if (LiveUI.Captured != null && LiveUI.Captured != (ILiveSurface)this && LiveUI.Captured.Layer == Layer)
+                _selected = -1;
             if (_selected >= targets.Count) _selected = -1;
             if (_selected >= 0)
             {
@@ -173,7 +189,7 @@ namespace LiveControls
                     return true;
 
                 case EventType.ScrollWheel:
-                    if (_selected < 0 || (_hotPart == TranslateGizmo.None && _hotDot != _selected)) return false;
+                    if (flat || _selected < 0 || (_hotPart == TranslateGizmo.None && _hotDot != _selected)) return false;
                     Nudge(e.delta.y < 0f ? 1f : -1f);
                     return true;
 
@@ -215,7 +231,7 @@ namespace LiveControls
             for (int axis = 0; axis < 3; axis++)
             {
                 int c = Component(axis);
-                if (axisSpace == AxisSpace.Parent && !TranslateGizmo.Moves(part, axis))
+                if ((axisSpace == AxisSpace.Parent || flat) && (!TranslateGizmo.Moves(part, axis) || (flat && c == 2)))
                 {
                     local[c] = _dragStartLocal[c]; // keep untouched values exact
                     continue;

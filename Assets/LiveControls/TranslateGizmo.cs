@@ -17,6 +17,8 @@ namespace LiveControls
         public Vector3 Position;
         /// <summary>World directions of the X, Y and Z handles (red, green, blue), normalized.</summary>
         public readonly Vector3[] Axes = { Vector3.right, Vector3.up, Vector3.forward };
+        /// <summary>An axis (0..2) that can't be moved along, or None. The centre square then moves in the plane of the other two.</summary>
+        public int LockedAxis = None;
 
         Vector2 _o;
         readonly Vector2[] _tip = new Vector2[3];
@@ -57,13 +59,13 @@ namespace LiveControls
                 _tip[i] = LiveUI.WorldToGui(Position + Axes[i] * _worldLen, out _);
                 // Fade out arrows that point at the camera; they can't be dragged sensibly.
                 float len = (_tip[i] - _o).magnitude;
-                _alpha[i] = Mathf.InverseLerp(Size * 0.1f, Size * 0.22f, len);
+                _alpha[i] = i == LockedAxis ? 0f : Mathf.InverseLerp(Size * 0.1f, Size * 0.22f, len);
             }
 
             for (int k = 0; k < 3; k++)
             {
                 int a = (k + 1) % 3, b = (k + 2) % 3;
-                _planeShown[k] = Mathf.Abs(Vector3.Dot(Axes[k], view)) > 0.2f;
+                _planeShown[k] = Mathf.Abs(Vector3.Dot(Axes[k], view)) > 0.2f && (LockedAxis == None || LockedAxis == k);
                 // Put each square in the quadrant that faces the camera, as Unity does.
                 float sa = Vector3.Dot(Axes[a], view) > 0f ? -1f : 1f;
                 float sb = Vector3.Dot(Axes[b], view) > 0f ? -1f : 1f;
@@ -106,8 +108,10 @@ namespace LiveControls
             var ray = LiveUI.GuiToRay(mouse);
             if (part < 3) _startT = AxisT(ray, part);
             else if (part < 6) _startHit = PlaneHit(ray, Axes[part - 3]);
-            else _startHit = PlaneHit(ray, LiveUI.Camera.transform.forward);
+            else _startHit = PlaneHit(ray, CenterPlaneNormal);
         }
+
+        Vector3 CenterPlaneNormal => LockedAxis != None ? Axes[LockedAxis] : LiveUI.Camera.transform.forward;
 
         /// <summary>World offset from where the drag started.</summary>
         public Vector3 DragDelta(Vector2 mouse)
@@ -126,7 +130,7 @@ namespace LiveControls
                 }
                 return Axes[_part] * (AxisT(ray, _part) - _startT);
             }
-            Vector3 n = _part < 6 ? Axes[_part - 3] : LiveUI.Camera.transform.forward;
+            Vector3 n = _part < 6 ? Axes[_part - 3] : CenterPlaneNormal;
             return PlaneHit(ray, n) - _startHit;
         }
 

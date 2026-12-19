@@ -14,7 +14,7 @@ namespace LiveControls
     /// Colour fields can also be pinned next to a scene object, such as the text that prints the colour.
     /// </summary>
     [AddComponentMenu("Live Controls/Live Inspector")]
-    public class LiveInspector : MonoBehaviour, ILiveSurface
+    public class LiveInspector : MonoBehaviour, ILiveSurface, ILiveResettable
     {
         public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 
@@ -44,6 +44,9 @@ namespace LiveControls
         [Tooltip("Also show this renderer's material properties: sliders, toggles and colours.")]
         public Renderer materialRenderer;
 
+        [Tooltip("Other renderers that get the same material changes, for example several objects sharing one shader.")]
+        public List<Renderer> alsoApplyTo = new List<Renderer>();
+
         [Tooltip("Shader properties to show, for example _Strength. Empty: every float, range and colour.")]
         public string[] materialProperties = new string[0];
 
@@ -68,6 +71,8 @@ namespace LiveControls
             public string Label;
             public abstract float Height { get; }
             public abstract void OnGUI(int id, Rect r);
+            /// <summary>Remembers the current value and returns what puts it back.</summary>
+            public abstract Action Snapshot();
         }
 
         class FloatRow : Row
@@ -80,6 +85,7 @@ namespace LiveControls
                 float v = Get();
                 if (LiveWidgets.Slider(id, r, Label, ref v, Min, Max, Reset, Whole)) Set(v);
             }
+            public override Action Snapshot() { float v = Get(); return () => Set(v); }
         }
 
         class BoolRow : Row
@@ -91,6 +97,7 @@ namespace LiveControls
                 bool v = Get();
                 if (LiveWidgets.Toggle(r, Label, ref v)) Set(v);
             }
+            public override Action Snapshot() { bool v = Get(); return () => Set(v); }
         }
 
         class ColorRow : Row
@@ -104,6 +111,7 @@ namespace LiveControls
                 else if (Event.current.type == EventType.Repaint && LiveColorPicker.IsOpenFor(this))
                     Draw2D.RoundRectOutline(swatch.Expand(3f), 6f, 2f, Theme.Accent);
             }
+            public override Action Snapshot() { Color v = Get(); return () => Set(v); }
         }
 
         class PinState
@@ -119,7 +127,8 @@ namespace LiveControls
         RectTransform _page;
         Rect _rect, _header;
         bool _collapsed;
-        Material _material;
+        readonly List<Material> _materials = new List<Material>();
+        readonly List<Action> _restore = new List<Action>();
         int _idBase;
 
         const float HeaderHeight = 46f;
@@ -154,7 +163,9 @@ namespace LiveControls
 
         void OnDestroy()
         {
-            if (_material != null && !editSharedMaterial) Destroy(_material);
+            if (editSharedMaterial) return;
+            foreach (var m in _materials)
+                if (m != null) Destroy(m);
         }
 
         // ---------- Building rows ----------
@@ -203,9 +214,32 @@ namespace LiveControls
 
             if (materialRenderer != null)
             {
-                _material = editSharedMaterial ? materialRenderer.sharedMaterial : materialRenderer.material;
-                if (_material != null) AddMaterialRows(_material);
+                _materials.Clear();
+                AddMaterial(materialRenderer);
+                foreach (var r in alsoApplyTo) AddMaterial(r);
+                if (_materials.Count > 0) AddMaterialRows(_materials[0], _materials.ToArray());
             }
+
+            _restore.Clear();
+            foreach (var row in _rows) _restore.Add(row.Snapshot());
+            foreach (var p in _pins) _restore.Add(p.Row.Snapshot());
+        }
+
+        /// <summary>Puts every value this panel shows back to what it was when play mode started.</summary>
+        public void ResetToStart()
+        {
+            foreach (var row in _rows)
+                if (LiveColorPicker.IsOpenFor(row)) LiveColorPicker.Close();
+            foreach (var p in _pins)
+                if (LiveColorPicker.IsOpenFor(p.Row)) LiveColorPicker.Close();
+            foreach (var restore in _restore) restore();
+        }
+
+        void AddMaterial(Renderer r)
+        {
+            if (r == null) return;
+            var m = editSharedMaterial ? r.sharedMaterial : r.material;
+            if (m != null && !_materials.Contains(m)) _materials.Add(m);
         }
 
         static FieldInfo FindField(Type type, string fieldName)
@@ -322,7 +356,8 @@ namespace LiveControls
             max = m;
         }
 
-        void AddMaterialRows(Material m)
+        /// <summary>Rows read from the first material and write to all of them.</summary>
+        void AddMaterialRows(Material m, Material[] all)
         {
             var shader = m.shader;
             int count = shader.GetPropertyCount();
@@ -362,7 +397,7 @@ namespace LiveControls
                 switch (type)
                 {
                     case ShaderPropertyType.Color:
-                        _rows.Add(new ColorRow { Label = label, Get = () => m.GetColor(id), Set = c => m.SetColor(id, c) });
+                        _rows.Add(new ColorRow { Label = label, Get = () => m.GetColor(id), Set = c => { foreach (var x in all) x.SetColor(id, c); } });
                         break;
 
                     case ShaderPropertyType.Range:
@@ -376,8 +411,11 @@ namespace LiveControls
                                 Get = () => m.GetFloat(id) > 0.5f,
                                 Set = b =>
                                 {
-                                    m.SetFloat(id, b ? 1f : 0f);
-                                    if (keyword != null) { if (b) m.EnableKeyword(keyword); else m.DisableKeyword(keyword); }
+                                    foreach (var x in all)
+                                    {
+                                        x.SetFloat(id, b ? 1f : 0f);
+                                        if (keyword != null) { if (b) x.EnableKeyword(keyword); else x.DisableKeyword(keyword); }
+                                    }
                                 },
                             });
                             break;
@@ -395,7 +433,7 @@ namespace LiveControls
                         {
                             Label = label, Min = min, Max = max, Reset = v, Whole = whole,
                             Get = () => m.GetFloat(id),
-                            Set = x => m.SetFloat(id, x),
+                            Set = v2 => { foreach (var x in all) x.SetFloat(id, v2); },
                         });
                         break;
                 }
