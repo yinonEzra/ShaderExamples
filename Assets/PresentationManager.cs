@@ -11,6 +11,10 @@ public class PresentationManager : MonoBehaviour
     [SerializeField] private int _targetScreen;
     float _screenWidth = 2560 * 2;
     Vector3 localPos;
+
+    /// <summary>The page being moved to, or the one on screen once it has arrived.</summary>
+    public RectTransform TargetPage =>
+        _screens != null && _targetScreen >= 0 && _targetScreen < _screens.Length ? _screens[_targetScreen] : null;
     void Start()
     {
         _screenPositions = new Vector3[_screens.Length * 2];

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-public class DotDrawer : MonoBehaviour
+public class DotDrawer : MonoBehaviour, LiveControls.ILiveSteppable
 {
     [SerializeField] Renderer renderer;
     [SerializeField] private Transform currentPolygonMarker;
@@ -29,6 +29,22 @@ public class DotDrawer : MonoBehaviour
     [SerializeField] private bool updateEveryFrame = true;
 
     private Vector3 _lastMarkerPosition = new Vector3(float.NaN, 0f, 0f);
+    private int _current = -1;
+
+    public int StepCount => polygonsPositions != null && polygonsNormals != null ? Mathf.Min(polygonsPositions.Length, polygonsNormals.Length) : 0;
+    public int StepIndex => _current;
+
+    /// <summary>Moves the marker to the polygon <paramref name="delta"/> places along, wrapping around at the ends.</summary>
+    public void Step(int delta)
+    {
+        int n = StepCount;
+        if (n == 0 || renderer == null || currentPolygonMarker == null) return;
+        int from = _current >= 0 ? _current : NearestPolygon(currentPolygonMarker.position);
+        ShowPolygon(((from + delta) % n + n) % n);
+    }
+
+    public void NextPolygon() => Step(1);
+    public void PreviousPolygon() => Step(-1);
 
     [Header("UI Text")] 
     [SerializeField] private TMP_Text lightDir;
@@ -69,17 +85,35 @@ public class DotDrawer : MonoBehaviour
     /// <summary>Moves the marker onto the polygon closest to where it was dragged.</summary>
     private void SnapMarkerToNearestPolygon()
     {
-        if (renderer == null || polygonsPositions == null || polygonsPositions.Length == 0) return;
-        var target = currentPolygonMarker.position;
+        if (renderer == null || StepCount == 0) return;
+        PlaceMarker(NearestPolygon(currentPolygonMarker.position));
+    }
+
+    private int NearestPolygon(Vector3 worldPosition)
+    {
         int best = 0;
         float bestDist = float.MaxValue;
-        for (int i = 0; i < polygonsPositions.Length; i++)
+        for (int i = 0; i < StepCount; i++)
         {
-            float d = (renderer.transform.TransformPoint(polygonsPositions[i]) - target).sqrMagnitude;
+            float d = (renderer.transform.TransformPoint(polygonsPositions[i]) - worldPosition).sqrMagnitude;
             if (d < bestDist) { bestDist = d; best = i; }
         }
-        currentPolygonMarker.position = renderer.transform.TransformPoint(polygonsPositions[best]);
-        currentPolygonMarker.rotation = Quaternion.LookRotation(renderer.transform.TransformDirection(polygonsNormals[best]));
+        return best;
+    }
+
+    private void PlaceMarker(int index)
+    {
+        _current = index;
+        polygonIndex = index;
+        currentPolygonMarker.position = renderer.transform.TransformPoint(polygonsPositions[index]);
+        currentPolygonMarker.rotation = Quaternion.LookRotation(renderer.transform.TransformDirection(polygonsNormals[index]));
+        _lastMarkerPosition = currentPolygonMarker.position;
+    }
+
+    private void ShowPolygon(int index)
+    {
+        PlaceMarker(index);
+        UpdateVisualization();
     }
 
     [Button ("Get Polygons")]
@@ -117,16 +151,7 @@ public class DotDrawer : MonoBehaviour
     
     
     [Button ("Next Polygon")]
-    private void SetMarkerPosition()
-    {
-        if (polygonsPositions == null || polygonsNormals == null || polygonsPositions.Length == 0)
-            return;
-
-        int index = polygonIndex++ % polygonsPositions.Length;
-        currentPolygonMarker.position = renderer.transform.TransformPoint(polygonsPositions[index]);
-        currentPolygonMarker.rotation = Quaternion.LookRotation(renderer.transform.TransformDirection(polygonsNormals[index]));
-        UpdateVisualization();
-    }
+    private void SetMarkerPosition() => Step(1);
     
     private void UpdateVisualization()
     {
