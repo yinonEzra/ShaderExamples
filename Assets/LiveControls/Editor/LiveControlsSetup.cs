@@ -68,7 +68,7 @@ public static class LiveControlsSetup
             log.Add($"{Path(go)}: {panel.pins.Count} colour swatches next to the colour texts");
         }
 
-        // Page 6: height/depth switch, the two colours and texture power.
+        // Page 6: height/depth switch, the two colours, texture power and the smoothstep edges.
         foreach (var vpc in Object.FindObjectsByType<VertexPositionToColor>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             var go = vpc.gameObject;
@@ -76,8 +76,8 @@ public static class LiveControlsSetup
             var panel = Undo.AddComponent<LiveInspector>(go);
             panel.title = "Vertex position to color";
             panel.target = vpc;
-            panel.fields = new[] { "heightOrDepth", "colorA", "colorB", "_texturePower" };
-            log.Add($"{Path(go)}: panel for heightOrDepth, colorA, colorB, texture power");
+            panel.fields = new[] { "heightOrDepth", "colorA", "colorB", "_texturePower", "_smoothstepEdge1", "_smoothstepEdge2" };
+            log.Add($"{Path(go)}: panel for heightOrDepth, colorA, colorB, texture power, smoothstep edges");
         }
 
         // Page 5: the height map shader's sliders.

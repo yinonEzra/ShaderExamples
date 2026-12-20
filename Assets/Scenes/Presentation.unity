@@ -1091,6 +1091,8 @@ MonoBehaviour:
   colorA: {r: 0, g: 0.08627451, b: 0.35686275, a: 1}
   colorB: {r: 0, g: 1, b: 0.8509804, a: 1}
   _texturePower: 0
+  _smoothstepEdge1: 0
+  _smoothstepEdge2: 1
 --- !u!114 &227583608
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1110,6 +1112,8 @@ MonoBehaviour:
   - colorA
   - colorB
   - _texturePower
+  - _smoothstepEdge1
+  - _smoothstepEdge2
   materialRenderer: {fileID: 0}
   alsoApplyTo: []
   materialProperties: []
