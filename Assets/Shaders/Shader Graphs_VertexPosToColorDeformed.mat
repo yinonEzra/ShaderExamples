@@ -49,9 +49,9 @@ Material:
     - _Normal: 0
     - _QueueControl: 0
     - _QueueOffset: 0
-    - _SmoothstepEdge1: 0.017427834
+    - _SmoothstepEdge1: 0
     - _SmoothstepEdge2: 1
-    - _TexturePower: 1
+    - _TexturePower: 0
     - _isDeformed: 1
     m_Colors:
     - _ColorA: {r: 0, g: 0.08627451, b: 0.35686275, a: 1}
