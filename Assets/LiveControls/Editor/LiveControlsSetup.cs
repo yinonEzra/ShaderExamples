@@ -156,6 +156,17 @@ public static class LiveControlsSetup
             handles.flat = true;
             log.Add($"{Path(go)}: drag handles for the light, the eye and the surface point");
         }
+        foreach (var dots in Object.FindObjectsByType<DotDrawer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var go = dots.gameObject;
+            if (go.GetComponent<LiveStepper>() != null) continue;
+            var stepper = Undo.AddComponent<LiveStepper>(go);
+            stepper.target = dots;
+            stepper.label = "Polygon";
+            if (new SerializedObject(dots).FindProperty("renderer").objectReferenceValue is Renderer surface)
+                stepper.pinTo = surface.transform;
+            log.Add($"{Path(go)}: previous / next polygon buttons");
+        }
         foreach (var lights in Object.FindObjectsByType<LightHandler>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             var go = lights.gameObject;

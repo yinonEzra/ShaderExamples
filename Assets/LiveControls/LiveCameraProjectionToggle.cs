@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace LiveControls
@@ -5,9 +6,9 @@ namespace LiveControls
     /// <summary>
     /// A "Perspective | Ortho" switch on a page that changes the main camera's projection.
     /// The orthographic view is sized so the canvas keeps its size, so the page's text and
-    /// diagrams stay put and only the 3D objects change. Leaving the page (or Reset page)
-    /// puts the camera back to perspective, so the other pages are never affected.
-    /// O switches it while the page is on screen.
+    /// diagrams stay put and only the 3D objects change. With orthoOnArrive the camera goes
+    /// Ortho as soon as you move to the page. Moving to another page puts it back to
+    /// perspective, so the other pages are never affected. O switches it while the page is on screen.
     /// </summary>
     [AddComponentMenu("Live Controls/Live Camera Projection Toggle")]
     public class LiveCameraProjectionToggle : MonoBehaviour, ILiveSurface, ILiveResettable
@@ -15,8 +16,15 @@ namespace LiveControls
         [Tooltip("Camera to switch. Empty: the main camera.")]
         public Camera targetCamera;
 
+        [Tooltip("Switch to Ortho as soon as you move to this page. Moving to another page always goes back to perspective.")]
+        public bool orthoOnArrive = true;
+
         [Tooltip("Orthographic size. 0: match the canvas, so the page looks the same size in both modes.")]
         public float orthographicSize;
+
+        [Tooltip("Objects attached to the camera and sized to fill the perspective view, such as the deck background. " +
+                 "In Ortho they shrink so they still fill the view the same way. Empty: the camera's children that have a renderer.")]
+        public List<Transform> keepFramed = new List<Transform>();
 
         public LiveInspector.Corner corner = LiveInspector.Corner.TopRight;
 
@@ -30,10 +38,15 @@ namespace LiveControls
 
         RectTransform _page;
         Camera _cam;
+        PresentationManager _deck;
+        bool _wasTarget;
         bool _ortho;
         bool _startOrtho;
         float _startSize;
         Rect _rect, _left, _right;
+
+        struct Framed { public Transform T; public Vector3 Position, Scale; }
+        readonly List<Framed> _framed = new List<Framed>();
 
         public int Layer => 1;
         public bool Visible => isActiveAndEnabled && LiveUI.PageOnScreen(_page);
@@ -42,11 +55,17 @@ namespace LiveControls
         void Start()
         {
             _page = LiveUI.FindPage(transform);
+            _deck = FindFirstObjectByType<PresentationManager>();
             _cam = targetCamera != null ? targetCamera : Camera.main;
             if (_cam != null)
             {
                 _startOrtho = _cam.orthographic;
                 _startSize = _cam.orthographicSize;
+                if (keepFramed.Count == 0)
+                    foreach (Transform child in _cam.transform)
+                        if (child.GetComponent<Renderer>() != null) keepFramed.Add(child);
+                foreach (var t in keepFramed)
+                    if (t != null) _framed.Add(new Framed { T = t, Position = t.localPosition, Scale = t.localScale });
             }
         }
 
@@ -60,11 +79,24 @@ namespace LiveControls
 
         void Update()
         {
-            // The page is sliding away: go back to the camera the rest of the deck uses.
-            if (_ortho && Mathf.Abs(LiveUI.PageOffset(_page).x) > 4f) SetOrtho(false);
+            bool target = IsTarget();
+            if (target != _wasTarget)
+            {
+                _wasTarget = target;
+                // Moving to this page: Ortho right away. Moving to another: back to perspective.
+                SetOrtho(target && orthoOnArrive);
+            }
+            else if (!target && _ortho) SetOrtho(false);
         }
 
-        public void ResetToStart() => SetOrtho(false);
+        /// <summary>Whether this is the page being moved to, or the one on screen.</summary>
+        bool IsTarget()
+        {
+            if (_deck != null && _deck.TargetPage != null) return _deck.TargetPage == _page;
+            return Mathf.Abs(LiveUI.PageOffset(_page).x) <= 4f;
+        }
+
+        public void ResetToStart() => SetOrtho(orthoOnArrive && IsTarget());
 
         public void SetOrtho(bool on)
         {
@@ -79,6 +111,29 @@ namespace LiveControls
             {
                 _cam.orthographic = _startOrtho;
                 _cam.orthographicSize = _startSize;
+            }
+            Reframe(on);
+        }
+
+        /// <summary>
+        /// A perspective camera sees more of a far object than an orthographic one does, so the
+        /// background would look zoomed in. Shrink it toward the view centre by the ratio of the two views.
+        /// </summary>
+        void Reframe(bool ortho)
+        {
+            float tanHalf = Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            foreach (var f in _framed)
+            {
+                if (f.T == null) continue;
+                f.T.localPosition = f.Position;
+                f.T.localScale = f.Scale;
+                if (!ortho || _startOrtho) continue;
+
+                var local = _cam.transform.InverseTransformPoint(f.T.position);
+                if (local.z <= 0.0001f) continue;
+                float k = _cam.orthographicSize / (local.z * tanHalf);
+                f.T.position = _cam.transform.TransformPoint(new Vector3(local.x * k, local.y * k, local.z));
+                f.T.localScale = f.Scale * k;
             }
         }
 
